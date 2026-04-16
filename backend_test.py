@@ -11,7 +11,7 @@ from datetime import datetime, timezone, timedelta
 from typing import Dict, Any, Optional
 
 class HumAPITester:
-    def __init__(self, base_url: str = "https://hum-backend.preview.emergentagent.com"):
+    def __init__(self, base_url: str = "https://hum-preview-1.preview.emergentagent.com"):
         self.base_url = base_url
         self.demo_token = None
         self.test_token = None
