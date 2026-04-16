@@ -37,10 +37,19 @@ Build a spontaneous cultural event discovery app for Bangalore. Travellers open 
 - [x] DM Serif Display headings + DM Sans body fonts
 - [x] Mobile-first responsive design
 
+### Phase 2.1 (Discovery + Attendance Enhancements — April 16, 2026)
+- [x] Discovery search by title, host, and address
+- [x] Type filters and vibe-tag filters on the home feed and happening-now strip
+- [x] RSVP tracking with attendee counts, spots left, and full-state handling
+- [x] Event detail attendance panel with joined/hosting status
+- [x] Share event actions: native share, WhatsApp deep link, and copy-link fallback
+- [x] Added missing data-testid coverage for new discovery, share, and RSVP interactions
+- [x] Verified backend + frontend regression coverage after the new feature batch
+
 ## Prioritized Backlog
 ### P0
-- RSVP / attendee count tracking
-- Event search/filter by type and vibe tags
+- User verification and polish pass on real traveler/host usage
+- Better empty states for no-location / no-live-event moments
 
 ### P1
 - Real-time event updates (WebSocket)
@@ -49,7 +58,7 @@ Build a spontaneous cultural event discovery app for Bangalore. Travellers open 
 - Push notifications for nearby events
 
 ### P2
-- Social sharing (WhatsApp, Instagram)
+- Social sharing expansion (Instagram story-friendly share cards)
 - Multi-city expansion beyond Bangalore
 - Image uploads for events
 - Payment integration for ticketed events
