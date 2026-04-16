@@ -20,6 +20,8 @@ from typing import List, Optional
 # Ingestion module
 from ingestion import routes as ingest_routes
 from ingestion.scheduler import start_scheduler, stop_scheduler
+from ingestion.storage import init_storage as init_object_storage, fetch_bytes as storage_fetch_bytes
+from fastapi.responses import Response
 
 # Configure logging
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
@@ -188,7 +190,7 @@ async def get_me(request: Request):
 
 # ==================== Event Helpers ====================
 
-VALID_EVENT_TYPES = ["jam_session", "open_mic", "art_walk", "street_performance", "workshop"]
+VALID_EVENT_TYPES = ["jam_session", "open_mic", "art_walk", "street_performance", "workshop", "venue_spotlight", "cultural_pick"]
 VALID_VIBE_TAGS = ["chill", "loud", "free", "ticketed", "intimate", "outdoor", "indoor"]
 
 def parse_vibe_tags(vibe_tags: Optional[str]) -> List[str]:
@@ -259,7 +261,11 @@ def format_event(event: dict, distance: float = None, current_user_id: Optional[
         "attendee_count": attendee_count,
         "spots_left": max(max_people - attendee_count, 0) if max_people is not None else None,
         "is_full": max_people is not None and attendee_count >= max_people,
-        "has_joined": current_user_id in attendee_ids if current_user_id else False
+        "has_joined": current_user_id in attendee_ids if current_user_id else False,
+        "source": event.get("source", "user"),
+        "source_post_url": event.get("source_post_url"),
+        "ig_image_url": event.get("ig_image_url"),
+        "ig_summary": event.get("ig_summary"),
     }
     if distance is not None:
         result["distance_meters"] = round(distance, 1)
@@ -346,12 +352,14 @@ async def get_happening_now(
 @api_router.get("/events/{event_id}")
 async def get_event(event_id: str, request: Request):
     current_user = await get_optional_user(request)
+    # Support both ObjectId (user-created) and UUID string (IG-ingested) _ids
+    query_ids: list = [event_id]
     try:
-        oid = ObjectId(event_id)
+        query_ids.append(ObjectId(event_id))
     except Exception:
-        raise HTTPException(status_code=400, detail="Invalid event ID")
+        pass
 
-    event = await db.events.find_one({"_id": oid})
+    event = await db.events.find_one({"_id": {"$in": query_ids}})
     if not event:
         raise HTTPException(status_code=404, detail="Event not found")
 
@@ -484,6 +492,79 @@ async def delete_event(event_id: str, request: Request):
 
     await db.events.delete_one({"_id": oid})
     return {"message": "Event deleted successfully"}
+
+
+# ==================== Profile Endpoints ====================
+
+@api_router.get("/users/{user_id}")
+async def get_user_profile(user_id: str, request: Request):
+    """Public user profile: display name, hosting history, attending count."""
+    current = await get_optional_user(request)
+
+    # find the user
+    try:
+        uoid = ObjectId(user_id)
+        user_doc = await db.users.find_one({"_id": uoid}, {"password_hash": 0})
+    except Exception:
+        user_doc = None
+
+    if not user_doc:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    # Events hosted by this user (match both ObjectId and string form)
+    host_filter = {"$or": [{"host_id": uoid}, {"host_id": user_id}]}
+    hosted_cursor = db.events.find(host_filter).sort("created_at", -1).limit(50)
+    hosted = [format_event(e, current_user_id=current["id"] if current else None) async for e in hosted_cursor]
+
+    # Events this user has RSVP'd to
+    rsvp_cursor = db.events.find({"attendee_ids": user_id}).sort("start_time", -1).limit(50)
+    rsvps = [format_event(e, current_user_id=current["id"] if current else None) async for e in rsvp_cursor]
+
+    return {
+        "id": str(user_doc["_id"]),
+        "display_name": user_doc.get("display_name", ""),
+        "email": user_doc.get("email", "") if current and str(user_doc["_id"]) == current["id"] else None,
+        "created_at": user_doc.get("created_at").isoformat() if isinstance(user_doc.get("created_at"), datetime) else user_doc.get("created_at"),
+        "hosted_count": len(hosted),
+        "attended_count": len(rsvps),
+        "hosted_events": hosted,
+        "attending_events": rsvps,
+    }
+
+
+@api_router.get("/users/me/rsvps")
+async def get_my_rsvps(request: Request):
+    user = await get_current_user(request)
+    cursor = db.events.find({"attendee_ids": user["id"]}).sort("start_time", -1).limit(100)
+    events = [format_event(e, current_user_id=user["id"]) async for e in cursor]
+    return {"count": len(events), "events": events}
+
+
+@api_router.get("/hosts/{handle}")
+async def get_host_profile(handle: str, request: Request):
+    """Profile for an Instagram-sourced host (handle without '@')."""
+    current = await get_optional_user(request)
+    clean = handle.lstrip("@")
+    host_name = f"@{clean}"
+
+    events_cursor = db.events.find({"host_name": host_name}).sort("created_at", -1).limit(100)
+    events = [format_event(e, current_user_id=current["id"] if current else None) async for e in events_cursor]
+
+    posts_cursor = db.ig_posts.find({"account": clean}, {"_id": 0}).sort("ingested_at", -1).limit(50)
+    posts = [p async for p in posts_cursor]
+
+    if not events and not posts:
+        raise HTTPException(status_code=404, detail="Host not found")
+
+    return {
+        "handle": clean,
+        "display_name": host_name,
+        "source": "instagram",
+        "event_count": len(events),
+        "post_count": len(posts),
+        "events": events,
+        "posts": posts,
+    }
 
 
 # ==================== Seed Data ====================
@@ -757,6 +838,9 @@ async def startup():
     # Seed data
     await seed_data()
 
+    # Initialize object storage (non-fatal if it fails)
+    init_object_storage()
+
     # Start ingestion scheduler
     ingest_routes.set_db(db)
     start_scheduler(db)
@@ -769,6 +853,19 @@ async def shutdown():
 
 # Include router
 api_router.include_router(ingest_routes.router)
+
+
+# Public media serving (for re-hosted IG images). No auth — IG content is public.
+@api_router.get("/media/{path:path}")
+async def serve_media(path: str):
+    result = storage_fetch_bytes(path)
+    if not result:
+        raise HTTPException(status_code=404, detail="Media not found")
+    data, content_type = result
+    # Cache in browser for 7 days
+    return Response(content=data, media_type=content_type, headers={"Cache-Control": "public, max-age=604800"})
+
+
 app.include_router(api_router)
 
 # CORS

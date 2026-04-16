@@ -51,6 +51,24 @@ async def _download_image_b64(url: str, max_bytes: int = 6_000_000) -> Optional[
         return None
 
 
+async def download_image(url: str, max_bytes: int = 6_000_000) -> Optional[tuple[bytes, str]]:
+    """Download image and return (raw_bytes, mime). Used for re-hosting to object storage."""
+    try:
+        async with httpx.AsyncClient(timeout=30.0, follow_redirects=True) as client:
+            r = await client.get(url)
+            r.raise_for_status()
+            data = r.content
+            if len(data) > max_bytes:
+                data = data[:max_bytes]
+            mime = r.headers.get("content-type", "image/jpeg").split(";")[0].strip()
+            if mime not in ("image/jpeg", "image/png", "image/webp"):
+                mime = "image/jpeg"
+            return data, mime
+    except Exception as e:
+        logger.warning(f"Image download failed for {url}: {e}")
+        return None
+
+
 def _safe_json_parse(text: str) -> Dict[str, Any]:
     """Pull the first JSON object out of the model response."""
     if not text:
@@ -72,9 +90,10 @@ def _safe_json_parse(text: str) -> Dict[str, Any]:
         return {}
 
 
-async def analyze_post(image_url: str, caption: str) -> Dict[str, Any]:
+async def analyze_post(image_url: str, caption: str, image_bytes: bytes | None = None, image_mime: str = "image/jpeg") -> Dict[str, Any]:
     """
     Analyze one Instagram post. Returns structured dict matching the schema in SYSTEM_PROMPT.
+    If `image_bytes` is provided, skips the download (caller already has the bytes).
     Falls back to a minimal dict if anything fails — never raises.
     """
     if not EMERGENT_LLM_KEY:
@@ -104,7 +123,10 @@ async def analyze_post(image_url: str, caption: str) -> Dict[str, Any]:
         )
 
         file_contents = []
-        if image_url:
+        if image_bytes:
+            b64 = base64.b64encode(image_bytes).decode("utf-8")
+            file_contents.append(ImageContent(image_base64=b64))
+        elif image_url:
             img = await _download_image_b64(image_url)
             if img:
                 b64, _mime = img

@@ -1,5 +1,5 @@
 import { useNavigate } from 'react-router-dom';
-import { Music, Mic, Palette, Drama, Wrench, MapPin, Clock, Users } from 'lucide-react';
+import { Music, Mic, Palette, Drama, Wrench, MapPin, Clock, Users, Coffee, Sparkles, Instagram } from 'lucide-react';
 
 const typeIcons = {
   jam_session: Music,
@@ -7,6 +7,8 @@ const typeIcons = {
   art_walk: Palette,
   street_performance: Drama,
   workshop: Wrench,
+  venue_spotlight: Coffee,
+  cultural_pick: Sparkles,
 };
 
 const typeLabels = {
@@ -15,6 +17,8 @@ const typeLabels = {
   art_walk: 'Art Walk',
   street_performance: 'Street Performance',
   workshop: 'Workshop',
+  venue_spotlight: 'Venue Spotlight',
+  cultural_pick: 'Cultural Pick',
 };
 
 function formatDistance(m) {
@@ -42,6 +46,9 @@ export default function EventCard({ event }) {
   const attendanceLabel = event.max_people
     ? `${event.attendee_count}/${event.max_people} spots`
     : `${event.attendee_count} going`;
+  const isIG = event.source === 'instagram';
+  const BACKEND = process.env.REACT_APP_BACKEND_URL;
+  const imgUrl = event.ig_image_url && event.ig_image_url.startsWith('/api/') ? `${BACKEND}${event.ig_image_url}` : event.ig_image_url;
 
   return (
     <button
@@ -49,6 +56,11 @@ export default function EventCard({ event }) {
       className="w-full text-left bg-[#1A1A1A] rounded-xl p-4 border border-white/[0.04] hover:border-amber-500/25 transition-all group"
       data-testid={`event-card-${event.id}`}
     >
+      {isIG && imgUrl && (
+        <div className="aspect-[16/9] -m-4 mb-3 overflow-hidden rounded-t-xl bg-black/40">
+          <img src={imgUrl} alt="" className="w-full h-full object-cover" loading="lazy" />
+        </div>
+      )}
       <div className="flex items-start justify-between mb-2.5">
         <h3 className="font-display text-[17px] leading-snug text-[#F5F5F5] group-hover:text-amber-500 transition-colors pr-3">
           {event.title}
@@ -60,11 +72,24 @@ export default function EventCard({ event }) {
           </span>
         )}
       </div>
-      <div className="flex items-center gap-3 text-[11px] text-[#9CA3AF] mb-3">
+      <div className="flex items-center gap-3 text-[11px] text-[#9CA3AF] mb-3 flex-wrap">
         <span className="flex items-center gap-1">
           <Icon className="w-3 h-3 text-amber-500/70" />
-          {typeLabels[event.type]}
+          {typeLabels[event.type] || event.type}
         </span>
+        {isIG && event.host_name && (
+          <span
+            role="link"
+            tabIndex={0}
+            onClick={(e) => { e.stopPropagation(); navigate(`/host/${event.host_name.replace(/^@/, '')}`); }}
+            onKeyDown={(e) => { if (e.key === 'Enter') { e.stopPropagation(); navigate(`/host/${event.host_name.replace(/^@/, '')}`); } }}
+            className="flex items-center gap-1 text-amber-400 hover:underline cursor-pointer"
+            data-testid={`event-card-host-${event.id}`}
+          >
+            <Instagram className="w-3 h-3" />
+            {event.host_name}
+          </span>
+        )}
         {event.distance_meters != null && (
           <span className="flex items-center gap-1">
             <MapPin className="w-3 h-3" />
@@ -82,10 +107,12 @@ export default function EventCard({ event }) {
             {tag}
           </span>
         ))}
-        <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-500/80" data-testid={`event-card-attendance-${event.id}`}>
-          <Users className="w-3 h-3" />
-          {attendanceLabel}
-        </span>
+        {!isIG && (
+          <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-500/80" data-testid={`event-card-attendance-${event.id}`}>
+            <Users className="w-3 h-3" />
+            {attendanceLabel}
+          </span>
+        )}
       </div>
     </button>
   );

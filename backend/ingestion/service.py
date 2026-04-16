@@ -4,15 +4,103 @@ Ingestion service: orchestrates Apify scrape -> Gemini analysis -> MongoDB store
 import os
 import logging
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from typing import List, Dict, Any, Optional
 
 from .apify_client import scrape_accounts, _clean_handle
-from .analyzer import analyze_post
+from .analyzer import analyze_post, download_image
+from .storage import put_bytes as storage_put_bytes, is_ready as storage_ready, APP_NAME
 
 logger = logging.getLogger(__name__)
 
 POSTS_PER_ACCOUNT = int(os.environ.get("INGEST_POSTS_PER_ACCOUNT", "5"))
+
+# City → (lat, lng) center for synthesizing event location when IG posts lack geotag.
+CITY_CENTERS: Dict[str, tuple[float, float]] = {
+    "bangalore": (12.9716, 77.5946),
+    "bengaluru": (12.9716, 77.5946),
+    "mumbai": (19.0760, 72.8777),
+    "delhi": (28.6139, 77.2090),
+    "goa": (15.2993, 74.1240),
+    "kerala": (10.8505, 76.2711),
+}
+
+# IG category → Hum event type
+EVENT_CATEGORY_MAP = {
+    "cafe": "venue_spotlight",
+    "hotel": "venue_spotlight",
+    "stay": "venue_spotlight",
+    "venue": "venue_spotlight",
+    "event": "cultural_pick",
+}
+
+AUTO_CREATE_CATEGORIES = set(EVENT_CATEGORY_MAP.keys())
+
+
+def _synthesize_event_location(location: str) -> tuple[float, float]:
+    """Pick a lat/lng near the city center with small jitter (~500m)."""
+    import random
+
+    base = CITY_CENTERS.get(location.lower(), CITY_CENTERS["bangalore"])
+    jitter_lat = random.uniform(-0.01, 0.01)
+    jitter_lng = random.uniform(-0.01, 0.01)
+    return base[0] + jitter_lat, base[1] + jitter_lng
+
+
+def _make_event_title(analysis: Dict[str, Any], caption: str, account: str) -> str:
+    summary = (analysis.get("summary") or "").strip()
+    if summary:
+        # first sentence, truncated
+        first = summary.split(". ")[0].strip().rstrip(".")
+        if len(first) > 80:
+            first = first[:77] + "..."
+        return first or f"@{account} pick"
+    cap = (caption or "").strip().replace("\n", " ")
+    if cap:
+        return (cap[:77] + "...") if len(cap) > 80 else cap
+    return f"@{account} pick"
+
+
+async def _create_event_from_ig(db, post_doc: Dict[str, Any]) -> Optional[str]:
+    """Create a Hum event from an ingested IG post. Returns event id or None."""
+    category = (post_doc.get("category") or "").lower()
+    if category not in AUTO_CREATE_CATEGORIES:
+        return None
+    event_type = EVENT_CATEGORY_MAP[category]
+    lat, lng = _synthesize_event_location(post_doc.get("location") or "bangalore")
+    now = datetime.now(timezone.utc)
+    duration = 240  # 4 hours visibility
+    vibe_tags = (post_doc.get("tags") or [])[:4]
+
+    event_doc = {
+        "_id": str(uuid.uuid4()),
+        "title": _make_event_title(post_doc, post_doc.get("caption", ""), post_doc.get("account", "")),
+        "type": event_type,
+        "location": {"type": "Point", "coordinates": [lng, lat]},
+        "address": (post_doc.get("location") or "").title() or None,
+        "start_time": now,
+        "duration_minutes": duration,
+        "end_time": now + timedelta(minutes=duration),
+        "max_people": None,
+        "vibe_tags": vibe_tags,
+        "host_id": f"ig:{post_doc.get('account', '')}",
+        "host_name": f"@{post_doc.get('account', '')}",
+        "is_live": True,
+        "created_at": now,
+        "status": "live",
+        "attendee_ids": [],
+        # Instagram source metadata
+        "source": "instagram",
+        "source_post_url": post_doc.get("post_url"),
+        "ig_image_url": post_doc.get("image_url"),
+        "ig_summary": post_doc.get("summary", ""),
+    }
+    try:
+        await db.events.insert_one(event_doc)
+        return event_doc["_id"]
+    except Exception as e:
+        logger.exception(f"Event auto-create failed for {post_doc.get('post_url')}: {e}")
+        return None
 
 
 def _normalize_post(raw: Dict[str, Any]) -> Dict[str, Any]:
@@ -51,6 +139,7 @@ async def run_ingest(
         "new_inserted": 0,
         "skipped_duplicates": 0,
         "errors": 0,
+        "events_created": 0,
         "handles": [_clean_handle(h) for h in handles],
     }
 
@@ -78,8 +167,26 @@ async def run_ingest(
             stats["skipped_duplicates"] += 1
             continue
 
-        # Analyze image + caption
-        analysis = await analyze_post(post["image_url"], post["caption"])
+        # Download image once; re-host to object storage; reuse bytes for analysis
+        image_bytes: Optional[bytes] = None
+        image_mime: str = "image/jpeg"
+        rehosted_url: str = post["image_url"]
+        if post["image_url"]:
+            dl = await download_image(post["image_url"])
+            if dl:
+                image_bytes, image_mime = dl
+                if storage_ready():
+                    ext = "jpg" if image_mime == "image/jpeg" else image_mime.split("/")[-1]
+                    storage_path = f"{APP_NAME}/ig/{uuid.uuid4()}.{ext}"
+                    up = storage_put_bytes(storage_path, image_bytes, image_mime)
+                    if up and up.get("path"):
+                        rehosted_url = f"/api/media/{up['path']}"
+
+        # Analyze image + caption (reuse bytes)
+        analysis = await analyze_post(
+            post["image_url"], post["caption"],
+            image_bytes=image_bytes, image_mime=image_mime,
+        )
         stats["analyzed"] += 1
 
         doc = {
@@ -87,7 +194,8 @@ async def run_ingest(
             "post_url": post["post_url"],
             "account": post["account"],
             "location": location or "",
-            "image_url": post["image_url"],
+            "image_url": rehosted_url,
+            "original_image_url": post["image_url"],
             "caption": post["caption"],
             "summary": analysis.get("summary", ""),
             "category": analysis.get("category", "other"),
@@ -106,6 +214,14 @@ async def run_ingest(
         try:
             await db.ig_posts.insert_one(doc)
             stats["new_inserted"] += 1
+            # Auto-create Hum event if category matches
+            event_id = await _create_event_from_ig(db, doc)
+            if event_id:
+                stats["events_created"] = stats.get("events_created", 0) + 1
+                await db.ig_posts.update_one(
+                    {"_id": doc["_id"]},
+                    {"$set": {"linked_event_id": event_id}},
+                )
         except Exception as e:
             logger.exception(f"Insert failed for {post['post_url']}: {e}")
             stats["errors"] += 1

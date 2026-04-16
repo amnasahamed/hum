@@ -8,6 +8,9 @@ import EventDetailPage from '@/pages/EventDetailPage';
 import LoginPage from '@/pages/LoginPage';
 import RegisterPage from '@/pages/RegisterPage';
 import CreateEventPage from '@/pages/CreateEventPage';
+import AdminIngestPage from '@/pages/AdminIngestPage';
+import ProfilePage from '@/pages/ProfilePage';
+import HostProfilePage from '@/pages/HostProfilePage';
 import '@/App.css';
 
 function AppContent() {
@@ -22,6 +25,10 @@ function AppContent() {
       <Route path="/login" element={<LoginPage />} />
       <Route path="/register" element={<RegisterPage />} />
       <Route path="/create-event" element={<CreateEventPage />} />
+      <Route path="/admin/ingest" element={<AdminIngestPage />} />
+      <Route path="/profile" element={<ProfilePage />} />
+      <Route path="/profile/:userId" element={<ProfilePage />} />
+      <Route path="/host/:handle" element={<HostProfilePage />} />
     </Routes>
   );
 }

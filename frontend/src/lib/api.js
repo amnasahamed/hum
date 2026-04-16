@@ -55,4 +55,20 @@ export const api = {
     request(`/api/events/${id}/checkin`, { method: 'PUT' }),
   deleteEvent: (id) =>
     request(`/api/events/${id}`, { method: 'DELETE' }),
+
+  // Ingestion (admin)
+  ingestStats: () => request('/api/ingest/stats'),
+  ingestListAccounts: (location) => request(`/api/ingest/accounts${buildQuery({ location })}`),
+  ingestAddAccount: (handle, location) =>
+    request('/api/ingest/add-account', { method: 'POST', body: JSON.stringify({ handle, location }) }),
+  ingestDeleteAccount: (handle, location) =>
+    request(`/api/ingest/accounts${buildQuery({ handle, location })}`, { method: 'DELETE' }),
+  ingestScrape: (location) => request(`/api/ingest/scrape${buildQuery({ location })}`),
+  ingestListPosts: (filters = {}) =>
+    request(`/api/ingest/posts${buildQuery({ location: filters.location, category: filters.category, tags: filters.tags, account: filters.account, limit: filters.limit || 30 })}`),
+
+  // Profiles
+  getUserProfile: (userId) => request(`/api/users/${userId}`),
+  getHostProfile: (handle) => request(`/api/hosts/${handle}`),
+  getMyRSVPs: () => request('/api/users/me/rsvps'),
 };

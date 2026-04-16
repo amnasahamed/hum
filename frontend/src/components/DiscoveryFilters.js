@@ -7,6 +7,8 @@ const typeOptions = [
   { value: 'art_walk', label: 'Art Walk' },
   { value: 'street_performance', label: 'Street Performance' },
   { value: 'workshop', label: 'Workshop' },
+  { value: 'venue_spotlight', label: 'Venue Spotlight' },
+  { value: 'cultural_pick', label: 'Cultural Pick' },
 ];
 
 const vibeTags = ['chill', 'loud', 'free', 'ticketed', 'intimate', 'outdoor', 'indoor'];

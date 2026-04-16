@@ -23,7 +23,24 @@ export default function Header() {
         </Button>
         {isAuthenticated ? (
           <div className="flex items-center gap-1.5">
-            <span className="text-xs text-[#9CA3AF] hidden sm:inline">{user?.display_name}</span>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="text-[#9CA3AF] hover:text-amber-400 h-8 text-xs hidden sm:inline-flex"
+              onClick={() => navigate('/profile')}
+              data-testid="profile-nav-btn"
+            >
+              <User className="w-3.5 h-3.5 mr-1" /> {user?.display_name}
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="text-[#9CA3AF] hover:text-white h-8 w-8 sm:hidden"
+              onClick={() => navigate('/profile')}
+              data-testid="profile-nav-btn-mobile"
+            >
+              <User className="w-3.5 h-3.5" />
+            </Button>
             <Button
               variant="ghost"
               size="icon"
