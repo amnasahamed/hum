@@ -1,34 +1,54 @@
-.App-logo {
-    height: 40vmin;
-    pointer-events: none;
+/* Font utility */
+.font-display {
+  font-family: 'DM Serif Display', Georgia, serif;
 }
 
-@media (prefers-reduced-motion: no-preference) {
-    .App-logo {
-        animation: App-logo-spin infinite 20s linear;
-    }
+/* Scrollbar hide */
+.scrollbar-hide {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.scrollbar-hide::-webkit-scrollbar {
+  display: none;
 }
 
-.App-header {
-    background-color: #0f0f10;
-    min-height: 100vh;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    font-size: calc(10px + 2vmin);
-    color: white;
+/* Leaflet overrides for dark theme */
+.leaflet-container {
+  background: #0F0F0F !important;
 }
 
-.App-link {
-    color: #61dafb;
+.leaflet-popup-content-wrapper {
+  background: #1E1E1E !important;
+  border-radius: 10px !important;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5) !important;
+  border: 1px solid rgba(255, 255, 255, 0.06) !important;
 }
 
-@keyframes App-logo-spin {
-    from {
-        transform: rotate(0deg);
-    }
-    to {
-        transform: rotate(360deg);
-    }
+.leaflet-popup-content {
+  margin: 10px 14px !important;
+  color: #F5F5F5 !important;
+}
+
+.leaflet-popup-tip {
+  background: #1E1E1E !important;
+  border: 1px solid rgba(255, 255, 255, 0.06) !important;
+  box-shadow: none !important;
+}
+
+.leaflet-popup-close-button {
+  color: #666 !important;
+}
+.leaflet-popup-close-button:hover {
+  color: #F59E0B !important;
+}
+
+/* Date/time input styling for dark theme */
+input[type="datetime-local"]::-webkit-calendar-picker-indicator {
+  filter: invert(0.7);
+  cursor: pointer;
+}
+
+/* Select component dark styling */
+[data-radix-popper-content-wrapper] {
+  z-index: 50 !important;
 }
