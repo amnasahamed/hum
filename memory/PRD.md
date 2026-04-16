@@ -46,6 +46,23 @@ Build a spontaneous cultural event discovery app for Bangalore. Travellers open 
 - [x] Added missing data-testid coverage for new discovery, share, and RSVP interactions
 - [x] Verified backend + frontend regression coverage after the new feature batch
 
+### Phase 3 (Instagram Ingestion Pipeline — April 16, 2026)
+- [x] Standalone `/app/backend/ingestion/` module (apify_client, analyzer, service, routes, scheduler)
+- [x] Apify Instagram Post Scraper integration (`apify/instagram-post-scraper`, token in `APIFY_TOKEN`)
+- [x] Gemini 2.5 Flash vision + caption analysis via Emergent LLM key (structured JSON: category/vibe/content_type/scene/objects/tags/summary)
+- [x] MongoDB collections: `ig_accounts` (unique `handle+location`), `ig_posts` (unique `post_url`, indexes on location/category/tags)
+- [x] APScheduler cron running `ingest_all` every 12h (`INGEST_SCHEDULE_HOURS`)
+- [x] Endpoints mounted under `/api/ingest/*`:
+  - POST `/add-account` / `/add-accounts` (bulk)
+  - GET `/accounts` (optional `?location=`)
+  - DELETE `/accounts?handle=&location=`
+  - POST `/scrape` (body: `{accounts?, location?}`)
+  - GET `/scrape?location=...`
+  - GET `/posts` (filters: `location`, `category`, `tags` CSV, `account`, `limit`)
+  - GET `/stats`
+- [x] Deduplication on `post_url` — re-run scrape only analyzes/inserts new posts (verified 6→0 new)
+- [x] End-to-end verified with @bluetokaicoffee + @thirdwavecoffeeroasters (6 real posts → full analysis → DB)
+
 ## Prioritized Backlog
 ### P0
 - User verification and polish pass on real traveler/host usage
@@ -56,9 +73,12 @@ Build a spontaneous cultural event discovery app for Bangalore. Travellers open 
 - User profiles and hosting history
 - Event ratings/reviews
 - Push notifications for nearby events
+- Link ingested `ig_posts` → auto-create Hum events for venues (surface IG content on map)
 
 ### P2
 - Social sharing expansion (Instagram story-friendly share cards)
 - Multi-city expansion beyond Bangalore
 - Image uploads for events
 - Payment integration for ticketed events
+- Re-host IG images to object storage (IG CDN URLs expire)
+- Admin dashboard UI for ingestion (accounts, runs, post feed)

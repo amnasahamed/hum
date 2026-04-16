@@ -17,6 +17,10 @@ from datetime import datetime, timezone, timedelta
 from pydantic import BaseModel, Field
 from typing import List, Optional
 
+# Ingestion module
+from ingestion import routes as ingest_routes
+from ingestion.scheduler import start_scheduler, stop_scheduler
+
 # Configure logging
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
 logger = logging.getLogger(__name__)
@@ -742,17 +746,29 @@ async def startup():
     # Create indexes
     await db.users.create_index("email", unique=True)
     await db.events.create_index([("location", "2dsphere")])
+    # Ingestion indexes
+    await db.ig_accounts.create_index([("handle", 1), ("location", 1)], unique=True)
+    await db.ig_posts.create_index("post_url", unique=True)
+    await db.ig_posts.create_index("location")
+    await db.ig_posts.create_index("category")
+    await db.ig_posts.create_index("tags")
     logger.info("MongoDB indexes created.")
 
     # Seed data
     await seed_data()
 
+    # Start ingestion scheduler
+    ingest_routes.set_db(db)
+    start_scheduler(db)
+
 @app.on_event("shutdown")
 async def shutdown():
+    stop_scheduler()
     client.close()
 
 
 # Include router
+api_router.include_router(ingest_routes.router)
 app.include_router(api_router)
 
 # CORS
