@@ -12,6 +12,7 @@ import os
 import logging
 import bcrypt
 import jwt
+import re
 from datetime import datetime, timezone, timedelta
 from pydantic import BaseModel, Field
 from typing import List, Optional
@@ -77,31 +78,50 @@ def create_access_token(user_id: str, email: str) -> str:
     }
     return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGORITHM)
 
-async def get_current_user(request: Request) -> dict:
+def extract_token_from_request(request: Request) -> Optional[str]:
     token = request.cookies.get("access_token")
-    if not token:
-        auth_header = request.headers.get("Authorization", "")
-        if auth_header.startswith("Bearer "):
-            token = auth_header[7:]
+    if token:
+        return token
+    auth_header = request.headers.get("Authorization", "")
+    if auth_header.startswith("Bearer "):
+        return auth_header[7:]
+    return None
+
+async def resolve_user_from_token(token: str) -> dict:
+    payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
+    if payload.get("type") != "access":
+        raise HTTPException(status_code=401, detail="Invalid token type")
+
+    user = await db.users.find_one({"_id": ObjectId(payload["sub"])})
+    if not user:
+        raise HTTPException(status_code=401, detail="User not found")
+
+    return {
+        "id": str(user["_id"]),
+        "display_name": user["display_name"],
+        "email": user["email"],
+        "created_at": user["created_at"].isoformat() if isinstance(user["created_at"], datetime) else user["created_at"]
+    }
+
+async def get_current_user(request: Request) -> dict:
+    token = extract_token_from_request(request)
     if not token:
         raise HTTPException(status_code=401, detail="Not authenticated")
     try:
-        payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
-        if payload.get("type") != "access":
-            raise HTTPException(status_code=401, detail="Invalid token type")
-        user = await db.users.find_one({"_id": ObjectId(payload["sub"])})
-        if not user:
-            raise HTTPException(status_code=401, detail="User not found")
-        return {
-            "id": str(user["_id"]),
-            "display_name": user["display_name"],
-            "email": user["email"],
-            "created_at": user["created_at"].isoformat() if isinstance(user["created_at"], datetime) else user["created_at"]
-        }
+        return await resolve_user_from_token(token)
     except jwt.ExpiredSignatureError:
         raise HTTPException(status_code=401, detail="Token expired")
     except jwt.InvalidTokenError:
         raise HTTPException(status_code=401, detail="Invalid token")
+
+async def get_optional_user(request: Request) -> Optional[dict]:
+    token = extract_token_from_request(request)
+    if not token:
+        return None
+    try:
+        return await resolve_user_from_token(token)
+    except Exception:
+        return None
 
 
 # ==================== Auth Endpoints ====================
@@ -167,7 +187,55 @@ async def get_me(request: Request):
 VALID_EVENT_TYPES = ["jam_session", "open_mic", "art_walk", "street_performance", "workshop"]
 VALID_VIBE_TAGS = ["chill", "loud", "free", "ticketed", "intimate", "outdoor", "indoor"]
 
-def format_event(event: dict, distance: float = None) -> dict:
+def parse_vibe_tags(vibe_tags: Optional[str]) -> List[str]:
+    if not vibe_tags:
+        return []
+    parsed_tags = [tag.strip() for tag in vibe_tags.split(",") if tag.strip()]
+    for tag in parsed_tags:
+        if tag not in VALID_VIBE_TAGS:
+            raise HTTPException(status_code=400, detail=f"Invalid vibe tag: {tag}. Must be one of: {VALID_VIBE_TAGS}")
+    return parsed_tags
+
+def build_event_match(now: datetime, live_only: bool, search: Optional[str], event_type: Optional[str], vibe_tags: Optional[str]) -> dict:
+    if event_type and event_type not in VALID_EVENT_TYPES:
+        raise HTTPException(status_code=400, detail=f"Invalid event type. Must be one of: {VALID_EVENT_TYPES}")
+
+    conditions = []
+    if live_only:
+        conditions.append({
+            "$or": [
+                {"start_time": {"$lte": now}, "end_time": {"$gt": now}},
+                {"is_live": True, "end_time": {"$gt": now}}
+            ]
+        })
+        conditions.append({"status": {"$ne": "ended"}})
+    else:
+        conditions.append({"end_time": {"$gt": now}, "status": {"$ne": "ended"}})
+
+    if event_type:
+        conditions.append({"type": event_type})
+
+    selected_tags = parse_vibe_tags(vibe_tags)
+    if selected_tags:
+        conditions.append({"vibe_tags": {"$in": selected_tags}})
+
+    if search and search.strip():
+        safe_search = re.escape(search.strip())
+        regex = {"$regex": safe_search, "$options": "i"}
+        conditions.append({
+            "$or": [
+                {"title": regex},
+                {"address": regex},
+                {"host_name": regex}
+            ]
+        })
+
+    return conditions[0] if len(conditions) == 1 else {"$and": conditions}
+
+def format_event(event: dict, distance: float = None, current_user_id: Optional[str] = None) -> dict:
+    attendee_ids = [str(attendee_id) for attendee_id in event.get("attendee_ids", [])]
+    attendee_count = len(attendee_ids)
+    max_people = event.get("max_people")
     result = {
         "id": str(event["_id"]),
         "title": event["title"],
@@ -183,23 +251,40 @@ def format_event(event: dict, distance: float = None) -> dict:
         "host_name": event["host_name"],
         "is_live": event.get("is_live", False),
         "created_at": event["created_at"].isoformat() if isinstance(event["created_at"], datetime) else event["created_at"],
-        "status": event.get("status", "upcoming")
+        "status": event.get("status", "upcoming"),
+        "attendee_count": attendee_count,
+        "spots_left": max(max_people - attendee_count, 0) if max_people is not None else None,
+        "is_full": max_people is not None and attendee_count >= max_people,
+        "has_joined": current_user_id in attendee_ids if current_user_id else False
     }
     if distance is not None:
         result["distance_meters"] = round(distance, 1)
     return result
+
+def ensure_utc_datetime(value) -> datetime:
+    if isinstance(value, str):
+        value = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
 
 
 # ==================== Event Endpoints ====================
 
 @api_router.get("/events/nearby")
 async def get_nearby_events(
+    request: Request,
     lat: float = Query(..., description="Latitude"),
     lng: float = Query(..., description="Longitude"),
     radius: int = Query(default=5000, description="Radius in meters"),
-    limit: int = Query(default=50, description="Max results")
+    limit: int = Query(default=50, description="Max results"),
+    search: Optional[str] = Query(default=None, description="Search title, host, or address"),
+    event_type: Optional[str] = Query(default=None, description="Filter by event type"),
+    vibe_tags: Optional[str] = Query(default=None, description="Comma separated vibe tags")
 ):
     now = datetime.now(timezone.utc)
+    current_user = await get_optional_user(request)
+    match_filter = build_event_match(now, False, search, event_type, vibe_tags)
 
     pipeline = [
         {
@@ -210,29 +295,30 @@ async def get_nearby_events(
                 "spherical": True
             }
         },
-        {
-            "$match": {
-                "end_time": {"$gt": now},
-                "status": {"$ne": "ended"}
-            }
-        },
+        {"$match": match_filter},
         {"$sort": {"distance_meters": 1, "start_time": 1}},
         {"$limit": limit}
     ]
 
     events = []
     async for doc in db.events.aggregate(pipeline):
-        events.append(format_event(doc, doc.get("distance_meters")))
+        events.append(format_event(doc, doc.get("distance_meters"), current_user["id"] if current_user else None))
 
     return events
 
 @api_router.get("/events/happening-now")
 async def get_happening_now(
+    request: Request,
     lat: float = Query(..., description="Latitude"),
     lng: float = Query(..., description="Longitude"),
-    radius: int = Query(default=5000, description="Radius in meters")
+    radius: int = Query(default=5000, description="Radius in meters"),
+    search: Optional[str] = Query(default=None, description="Search title, host, or address"),
+    event_type: Optional[str] = Query(default=None, description="Filter by event type"),
+    vibe_tags: Optional[str] = Query(default=None, description="Comma separated vibe tags")
 ):
     now = datetime.now(timezone.utc)
+    current_user = await get_optional_user(request)
+    match_filter = build_event_match(now, True, search, event_type, vibe_tags)
 
     pipeline = [
         {
@@ -243,26 +329,19 @@ async def get_happening_now(
                 "spherical": True
             }
         },
-        {
-            "$match": {
-                "$or": [
-                    {"start_time": {"$lte": now}, "end_time": {"$gt": now}},
-                    {"is_live": True, "end_time": {"$gt": now}}
-                ],
-                "status": {"$ne": "ended"}
-            }
-        },
+        {"$match": match_filter},
         {"$sort": {"distance_meters": 1}}
     ]
 
     events = []
     async for doc in db.events.aggregate(pipeline):
-        events.append(format_event(doc, doc.get("distance_meters")))
+        events.append(format_event(doc, doc.get("distance_meters"), current_user["id"] if current_user else None))
 
     return events
 
 @api_router.get("/events/{event_id}")
-async def get_event(event_id: str):
+async def get_event(event_id: str, request: Request):
+    current_user = await get_optional_user(request)
     try:
         oid = ObjectId(event_id)
     except Exception:
@@ -272,7 +351,7 @@ async def get_event(event_id: str):
     if not event:
         raise HTTPException(status_code=404, detail="Event not found")
 
-    return format_event(event)
+    return format_event(event, current_user_id=current_user["id"] if current_user else None)
 
 @api_router.post("/events")
 async def create_event(req: EventCreate, request: Request):
@@ -301,6 +380,7 @@ async def create_event(req: EventCreate, request: Request):
         "end_time": end_time,
         "max_people": req.max_people,
         "vibe_tags": req.vibe_tags,
+        "attendee_ids": [],
         "host_id": ObjectId(user["id"]),
         "host_name": user["display_name"],
         "is_live": False,
@@ -311,7 +391,7 @@ async def create_event(req: EventCreate, request: Request):
     result = await db.events.insert_one(event_doc)
     event_doc["_id"] = result.inserted_id
 
-    return format_event(event_doc)
+    return format_event(event_doc, current_user_id=user["id"])
 
 @api_router.put("/events/{event_id}/checkin")
 async def checkin_event(event_id: str, request: Request):
@@ -336,7 +416,51 @@ async def checkin_event(event_id: str, request: Request):
 
     event["is_live"] = True
     event["status"] = "live"
-    return format_event(event)
+    return format_event(event, current_user_id=user["id"])
+
+@api_router.put("/events/{event_id}/rsvp")
+async def rsvp_event(event_id: str, request: Request):
+    user = await get_current_user(request)
+
+    try:
+        oid = ObjectId(event_id)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid event ID")
+
+    event = await db.events.find_one({"_id": oid})
+    if not event:
+        raise HTTPException(status_code=404, detail="Event not found")
+
+    if str(event["host_id"]) == user["id"]:
+        raise HTTPException(status_code=400, detail="Hosts can't RSVP to their own events")
+
+    attendee_ids = [str(attendee_id) for attendee_id in event.get("attendee_ids", [])]
+    if user["id"] not in attendee_ids:
+        if ensure_utc_datetime(event["end_time"]) <= datetime.now(timezone.utc) or event.get("status") == "ended":
+            raise HTTPException(status_code=400, detail="This event has already ended")
+        if event.get("max_people") is not None and len(attendee_ids) >= event["max_people"]:
+            raise HTTPException(status_code=400, detail="This event is full")
+        await db.events.update_one({"_id": oid}, {"$addToSet": {"attendee_ids": ObjectId(user["id"])}})
+
+    updated_event = await db.events.find_one({"_id": oid})
+    return format_event(updated_event, current_user_id=user["id"])
+
+@api_router.delete("/events/{event_id}/rsvp")
+async def cancel_rsvp(event_id: str, request: Request):
+    user = await get_current_user(request)
+
+    try:
+        oid = ObjectId(event_id)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid event ID")
+
+    event = await db.events.find_one({"_id": oid})
+    if not event:
+        raise HTTPException(status_code=404, detail="Event not found")
+
+    await db.events.update_one({"_id": oid}, {"$pull": {"attendee_ids": ObjectId(user["id"])}})
+    updated_event = await db.events.find_one({"_id": oid})
+    return format_event(updated_event, current_user_id=user["id"])
 
 @api_router.delete("/events/{event_id}")
 async def delete_event(event_id: str, request: Request):
@@ -581,6 +705,7 @@ async def seed_data():
         event["host_name"] = host_name
         event["end_time"] = event["start_time"] + timedelta(minutes=event["duration_minutes"])
         event["created_at"] = datetime.now(timezone.utc)
+        event["attendee_ids"] = []
 
     await db.events.insert_many(events)
     logger.info(f"Seeded {len(events)} events and demo user successfully.")
@@ -603,6 +728,8 @@ async def seed_data():
         "- GET /api/events/happening-now?lat=12.9716&lng=77.5946&radius=5000\n"
         "- GET /api/events/{id}\n"
         "- POST /api/events (auth required)\n"
+        "- PUT /api/events/{id}/rsvp (auth required)\n"
+        "- DELETE /api/events/{id}/rsvp (auth required)\n"
         "- PUT /api/events/{id}/checkin (auth required, host only)\n"
         "- DELETE /api/events/{id} (auth required, host only)\n"
     )

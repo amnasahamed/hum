@@ -3,6 +3,8 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { api } from '@/lib/api';
 import { useAuth } from '@/contexts/AuthContext';
 import { Button } from '@/components/ui/button';
+import { EventAttendancePanel } from '@/components/EventAttendancePanel';
+import { EventShareActions } from '@/components/EventShareActions';
 import { MapContainer, TileLayer, Marker } from 'react-leaflet';
 import L from 'leaflet';
 import {
@@ -43,9 +45,10 @@ function formatTime(iso) {
 export default function EventDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, isAuthenticated } = useAuth();
   const [event, setEvent] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [rsvpLoading, setRsvpLoading] = useState(false);
 
   useEffect(() => {
     api.getEvent(id)
@@ -55,6 +58,26 @@ export default function EventDetailPage() {
   }, [id]);
 
   const isHost = user && event && user.id === event.host_id;
+
+  const handleRsvp = async () => {
+    if (!event) return;
+    if (!isAuthenticated) {
+      toast.error('Log in to save your spot.');
+      navigate('/login');
+      return;
+    }
+
+    setRsvpLoading(true);
+    try {
+      const updated = event.has_joined ? await api.cancelRsvp(id) : await api.rsvpEvent(id);
+      setEvent(updated);
+      toast.success(event.has_joined ? 'RSVP removed.' : 'You are on the list.');
+    } catch (e) {
+      toast.error(e.message);
+    } finally {
+      setRsvpLoading(false);
+    }
+  };
 
   const handleCheckin = async () => {
     try {
@@ -182,6 +205,33 @@ export default function EventDetailPage() {
         >
           <Navigation className="w-4 h-4" /> Get Directions
         </a>
+
+        <EventAttendancePanel
+          attendeeCount={event.attendee_count}
+          maxPeople={event.max_people}
+          spotsLeft={event.spots_left}
+          hasJoined={event.has_joined}
+          isHost={isHost}
+        />
+
+        {!isHost && (
+          <Button
+            onClick={handleRsvp}
+            disabled={rsvpLoading || (event.is_full && !event.has_joined)}
+            className={`w-full rounded-xl h-12 font-medium text-sm ${event.has_joined ? 'bg-[#242424] hover:bg-[#2C2C2C] text-[#F5F5F5]' : 'bg-amber-500 hover:bg-amber-600 text-black'} ${event.is_full && !event.has_joined ? 'opacity-60 cursor-not-allowed' : ''}`}
+            data-testid="event-rsvp-button"
+          >
+            {rsvpLoading
+              ? 'Saving...'
+              : event.has_joined
+                ? 'Cancel RSVP'
+                : event.is_full
+                  ? 'Event Full'
+                  : 'RSVP for this event'}
+          </Button>
+        )}
+
+        <EventShareActions event={event} />
 
         {isHost && (
           <div className="space-y-2.5 pt-4 border-t border-white/[0.06]">

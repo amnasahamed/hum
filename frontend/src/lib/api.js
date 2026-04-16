@@ -1,5 +1,15 @@
 const API_URL = process.env.REACT_APP_BACKEND_URL;
 
+function buildQuery(params) {
+  const query = new URLSearchParams();
+  Object.entries(params).forEach(([key, value]) => {
+    if (value == null || value === '' || (Array.isArray(value) && value.length === 0)) return;
+    query.set(key, Array.isArray(value) ? value.join(',') : String(value));
+  });
+  const queryString = query.toString();
+  return queryString ? `?${queryString}` : '';
+}
+
 function getHeaders() {
   const headers = { 'Content-Type': 'application/json' };
   const token = localStorage.getItem('hum_token');
@@ -30,13 +40,17 @@ export const api = {
   register: (display_name, email, password) =>
     request('/api/auth/register', { method: 'POST', body: JSON.stringify({ display_name, email, password }) }),
   getMe: () => request('/api/auth/me'),
-  getNearby: (lat, lng, radius = 10000, limit = 50) =>
-    request(`/api/events/nearby?lat=${lat}&lng=${lng}&radius=${radius}&limit=${limit}`),
-  getHappeningNow: (lat, lng, radius = 10000) =>
-    request(`/api/events/happening-now?lat=${lat}&lng=${lng}&radius=${radius}`),
+  getNearby: (lat, lng, radius = 10000, limit = 50, filters = {}) =>
+    request(`/api/events/nearby${buildQuery({ lat, lng, radius, limit, search: filters.search, event_type: filters.eventType, vibe_tags: filters.vibeTags })}`),
+  getHappeningNow: (lat, lng, radius = 10000, filters = {}) =>
+    request(`/api/events/happening-now${buildQuery({ lat, lng, radius, search: filters.search, event_type: filters.eventType, vibe_tags: filters.vibeTags })}`),
   getEvent: (id) => request(`/api/events/${id}`),
   createEvent: (data) =>
     request('/api/events', { method: 'POST', body: JSON.stringify(data) }),
+  rsvpEvent: (id) =>
+    request(`/api/events/${id}/rsvp`, { method: 'PUT' }),
+  cancelRsvp: (id) =>
+    request(`/api/events/${id}/rsvp`, { method: 'DELETE' }),
   checkin: (id) =>
     request(`/api/events/${id}/checkin`, { method: 'PUT' }),
   deleteEvent: (id) =>

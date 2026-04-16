@@ -1,5 +1,5 @@
 import { useNavigate } from 'react-router-dom';
-import { Music, Mic, Palette, Drama, Wrench, MapPin, Clock } from 'lucide-react';
+import { Music, Mic, Palette, Drama, Wrench, MapPin, Clock, Users } from 'lucide-react';
 
 const typeIcons = {
   jam_session: Music,
@@ -39,6 +39,9 @@ export default function EventCard({ event }) {
   const navigate = useNavigate();
   const Icon = typeIcons[event.type] || Music;
   const time = getTimeLabel(event.start_time, event.end_time, event.is_live);
+  const attendanceLabel = event.max_people
+    ? `${event.attendee_count}/${event.max_people} spots`
+    : `${event.attendee_count} going`;
 
   return (
     <button
@@ -79,11 +82,10 @@ export default function EventCard({ event }) {
             {tag}
           </span>
         ))}
-        {event.max_people && (
-          <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-500/80">
-            {event.max_people} spots
-          </span>
-        )}
+        <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-500/80" data-testid={`event-card-attendance-${event.id}`}>
+          <Users className="w-3 h-3" />
+          {attendanceLabel}
+        </span>
       </div>
     </button>
   );

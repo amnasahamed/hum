@@ -140,9 +140,9 @@ export default function CreateEventPage() {
               <SelectTrigger className="bg-[#1A1A1A] border-white/[0.08] text-[#F5F5F5] mt-1.5 h-11" data-testid="event-type-select">
                 <SelectValue placeholder="Select type..." />
               </SelectTrigger>
-              <SelectContent className="bg-[#252525] border-white/10">
+              <SelectContent className="bg-[#252525] border-white/10" data-testid="event-type-options">
                 {typeOptions.map(opt => (
-                  <SelectItem key={opt.value} value={opt.value} className="text-[#F5F5F5] focus:bg-amber-500/20 focus:text-amber-500">
+                  <SelectItem key={opt.value} value={opt.value} className="text-[#F5F5F5] focus:bg-amber-500/20 focus:text-amber-500" data-testid={`event-type-option-${opt.value}`}>
                     {opt.label}
                   </SelectItem>
                 ))}
@@ -200,9 +200,9 @@ export default function CreateEventPage() {
                 <SelectTrigger className="bg-[#1A1A1A] border-white/[0.08] text-[#F5F5F5] mt-1.5 h-11" data-testid="event-duration-select">
                   <SelectValue />
                 </SelectTrigger>
-                <SelectContent className="bg-[#252525] border-white/10">
+              <SelectContent className="bg-[#252525] border-white/10" data-testid="event-duration-options">
                   {durationOptions.map(opt => (
-                    <SelectItem key={opt.value} value={opt.value} className="text-[#F5F5F5] focus:bg-amber-500/20">
+                  <SelectItem key={opt.value} value={opt.value} className="text-[#F5F5F5] focus:bg-amber-500/20" data-testid={`event-duration-option-${opt.value}`}>
                       {opt.label}
                     </SelectItem>
                   ))}

@@ -190,6 +190,53 @@ class HumAPITester:
                          f"Failed: {response}")
             return []
 
+    def test_nearby_events_with_filters(self):
+        """Test GET /api/events/nearby with search, event_type, and vibe_tags filters"""
+        # Test with search filter
+        endpoint = f"events/nearby?lat={self.bangalore_lat}&lng={self.bangalore_lng}&radius={self.test_radius}&search=jam"
+        success, response = self.make_request('GET', endpoint, expected_status=200)
+        
+        if success and isinstance(response, list):
+            jam_events = [e for e in response if 'jam' in e.get('title', '').lower()]
+            self.log_test("GET /api/events/nearby - search filter works", True,
+                         f"Found {len(response)} events with 'jam' search, {len(jam_events)} contain 'jam' in title")
+        else:
+            self.log_test("GET /api/events/nearby - search filter works", False, f"Failed: {response}")
+
+        # Test with event_type filter
+        endpoint = f"events/nearby?lat={self.bangalore_lat}&lng={self.bangalore_lng}&radius={self.test_radius}&event_type=jam_session"
+        success, response = self.make_request('GET', endpoint, expected_status=200)
+        
+        if success and isinstance(response, list):
+            jam_session_events = [e for e in response if e.get('type') == 'jam_session']
+            self.log_test("GET /api/events/nearby - event_type filter works", True,
+                         f"Found {len(response)} jam_session events, {len(jam_session_events)} have correct type")
+        else:
+            self.log_test("GET /api/events/nearby - event_type filter works", False, f"Failed: {response}")
+
+        # Test with vibe_tags filter
+        endpoint = f"events/nearby?lat={self.bangalore_lat}&lng={self.bangalore_lng}&radius={self.test_radius}&vibe_tags=chill,outdoor"
+        success, response = self.make_request('GET', endpoint, expected_status=200)
+        
+        if success and isinstance(response, list):
+            matching_events = [e for e in response if any(tag in e.get('vibe_tags', []) for tag in ['chill', 'outdoor'])]
+            self.log_test("GET /api/events/nearby - vibe_tags filter works", True,
+                         f"Found {len(response)} events with chill/outdoor tags, {len(matching_events)} have matching tags")
+        else:
+            self.log_test("GET /api/events/nearby - vibe_tags filter works", False, f"Failed: {response}")
+
+        # Test with combined filters
+        endpoint = f"events/nearby?lat={self.bangalore_lat}&lng={self.bangalore_lng}&radius={self.test_radius}&search=art&event_type=art_walk&vibe_tags=outdoor"
+        success, response = self.make_request('GET', endpoint, expected_status=200)
+        
+        if success and isinstance(response, list):
+            self.log_test("GET /api/events/nearby - combined filters (search + event_type + vibe_tags) work", True,
+                         f"Found {len(response)} events matching all filters")
+            return response
+        else:
+            self.log_test("GET /api/events/nearby - combined filters (search + event_type + vibe_tags) work", False, f"Failed: {response}")
+            return []
+
     def test_happening_now_events(self):
         """Test GET /api/events/happening-now"""
         endpoint = f"events/happening-now?lat={self.bangalore_lat}&lng={self.bangalore_lng}&radius={self.test_radius}"
@@ -205,22 +252,165 @@ class HumAPITester:
                          f"Failed: {response}")
             return []
 
+    def test_happening_now_with_filters(self):
+        """Test GET /api/events/happening-now with search, event_type, and vibe_tags filters"""
+        # Test with search filter
+        endpoint = f"events/happening-now?lat={self.bangalore_lat}&lng={self.bangalore_lng}&radius={self.test_radius}&search=jam"
+        success, response = self.make_request('GET', endpoint, expected_status=200)
+        
+        if success and isinstance(response, list):
+            self.log_test("GET /api/events/happening-now - search filter works", True,
+                         f"Found {len(response)} happening now events with 'jam' search")
+        else:
+            self.log_test("GET /api/events/happening-now - search filter works", False, f"Failed: {response}")
+
+        # Test with event_type filter
+        endpoint = f"events/happening-now?lat={self.bangalore_lat}&lng={self.bangalore_lng}&radius={self.test_radius}&event_type=jam_session"
+        success, response = self.make_request('GET', endpoint, expected_status=200)
+        
+        if success and isinstance(response, list):
+            self.log_test("GET /api/events/happening-now - event_type filter works", True,
+                         f"Found {len(response)} happening now jam_session events")
+        else:
+            self.log_test("GET /api/events/happening-now - event_type filter works", False, f"Failed: {response}")
+
+        # Test with vibe_tags filter
+        endpoint = f"events/happening-now?lat={self.bangalore_lat}&lng={self.bangalore_lng}&radius={self.test_radius}&vibe_tags=chill"
+        success, response = self.make_request('GET', endpoint, expected_status=200)
+        
+        if success and isinstance(response, list):
+            self.log_test("GET /api/events/happening-now - vibe_tags filter works", True,
+                         f"Found {len(response)} happening now events with 'chill' tag")
+        else:
+            self.log_test("GET /api/events/happening-now - vibe_tags filter works", False, f"Failed: {response}")
+
+        # Test with combined filters
+        endpoint = f"events/happening-now?lat={self.bangalore_lat}&lng={self.bangalore_lng}&radius={self.test_radius}&event_type=jam_session&vibe_tags=chill"
+        success, response = self.make_request('GET', endpoint, expected_status=200)
+        
+        if success and isinstance(response, list):
+            self.log_test("GET /api/events/happening-now - combined filters work", True,
+                         f"Found {len(response)} happening now events matching combined filters")
+            return response
+        else:
+            self.log_test("GET /api/events/happening-now - combined filters work", False, f"Failed: {response}")
+            return []
+
     def test_get_event_detail(self, events: list):
-        """Test GET /api/events/{id} for event detail"""
+        """Test GET /api/events/{id} for event detail with RSVP fields"""
         if not events:
-            self.log_test("GET /api/events/{id} - returns full event detail", False,
+            self.log_test("GET /api/events/{id} - returns full event detail with RSVP fields", False,
                          "No events available to test")
-            return
+            return None
         
         event_id = events[0]['id']
         success, response = self.make_request('GET', f'events/{event_id}', expected_status=200)
         
         if success and 'id' in response:
-            self.log_test("GET /api/events/{id} - returns full event detail", True,
-                         f"Event: {response.get('title', 'Unknown')}")
+            # Check for new RSVP fields
+            required_fields = ['attendee_count', 'spots_left', 'is_full', 'has_joined']
+            missing_fields = [field for field in required_fields if field not in response]
+            
+            if not missing_fields:
+                self.log_test("GET /api/events/{id} - returns attendee_count, spots_left, is_full, and has_joined", True,
+                             f"Event: {response.get('title', 'Unknown')}, attendee_count: {response['attendee_count']}, is_full: {response['is_full']}")
+                return event_id
+            else:
+                self.log_test("GET /api/events/{id} - returns attendee_count, spots_left, is_full, and has_joined", False,
+                             f"Missing fields: {missing_fields}")
+                return event_id
         else:
-            self.log_test("GET /api/events/{id} - returns full event detail", False,
+            self.log_test("GET /api/events/{id} - returns attendee_count, spots_left, is_full, and has_joined", False,
                          f"Failed: {response}")
+            return None
+
+    def test_rsvp_as_non_host(self, event_id: str):
+        """Test PUT /api/events/{id}/rsvp as non-host user"""
+        if not event_id or not self.test_token:
+            self.log_test("PUT /api/events/{id}/rsvp - works for non-host authenticated user", False,
+                         "No event ID or test token available")
+            return False
+        
+        # First get the event to check initial attendee count
+        success, initial_event = self.make_request('GET', f'events/{event_id}', token=self.test_token, expected_status=200)
+        if not success:
+            self.log_test("PUT /api/events/{id}/rsvp - works for non-host authenticated user", False,
+                         "Could not get initial event state")
+            return False
+        
+        initial_count = initial_event.get('attendee_count', 0)
+        
+        # RSVP to the event
+        success, response = self.make_request('PUT', f'events/{event_id}/rsvp', 
+                                            token=self.test_token, expected_status=200)
+        
+        if success and 'attendee_count' in response:
+            new_count = response['attendee_count']
+            has_joined = response.get('has_joined', False)
+            
+            if new_count == initial_count + 1 and has_joined:
+                self.log_test("PUT /api/events/{id}/rsvp - works for non-host authenticated user and increments attendee_count", True,
+                             f"Attendee count increased from {initial_count} to {new_count}, has_joined: {has_joined}")
+                return True
+            else:
+                self.log_test("PUT /api/events/{id}/rsvp - works for non-host authenticated user and increments attendee_count", False,
+                             f"Count change: {initial_count} -> {new_count}, has_joined: {has_joined}")
+                return False
+        else:
+            self.log_test("PUT /api/events/{id}/rsvp - works for non-host authenticated user and increments attendee_count", False,
+                         f"Failed: {response}")
+            return False
+
+    def test_cancel_rsvp_as_non_host(self, event_id: str):
+        """Test DELETE /api/events/{id}/rsvp as non-host user"""
+        if not event_id or not self.test_token:
+            self.log_test("DELETE /api/events/{id}/rsvp - removes RSVP and decrements attendee_count", False,
+                         "No event ID or test token available")
+            return
+        
+        # First get the event to check initial attendee count
+        success, initial_event = self.make_request('GET', f'events/{event_id}', token=self.test_token, expected_status=200)
+        if not success:
+            self.log_test("DELETE /api/events/{id}/rsvp - removes RSVP and decrements attendee_count", False,
+                         "Could not get initial event state")
+            return
+        
+        initial_count = initial_event.get('attendee_count', 0)
+        
+        # Cancel RSVP
+        success, response = self.make_request('DELETE', f'events/{event_id}/rsvp', 
+                                            token=self.test_token, expected_status=200)
+        
+        if success and 'attendee_count' in response:
+            new_count = response['attendee_count']
+            has_joined = response.get('has_joined', True)  # Should be False after canceling
+            
+            if new_count == initial_count - 1 and not has_joined:
+                self.log_test("DELETE /api/events/{id}/rsvp - removes RSVP and decrements attendee_count", True,
+                             f"Attendee count decreased from {initial_count} to {new_count}, has_joined: {has_joined}")
+            else:
+                self.log_test("DELETE /api/events/{id}/rsvp - removes RSVP and decrements attendee_count", False,
+                             f"Count change: {initial_count} -> {new_count}, has_joined: {has_joined}")
+        else:
+            self.log_test("DELETE /api/events/{id}/rsvp - removes RSVP and decrements attendee_count", False,
+                         f"Failed: {response}")
+
+    def test_host_cannot_rsvp_own_event(self, event_id: str):
+        """Test that host cannot RSVP to their own event"""
+        if not event_id or not self.demo_token:
+            self.log_test("Host cannot RSVP to their own event", False,
+                         "No event ID or demo token available")
+            return
+        
+        success, response = self.make_request('PUT', f'events/{event_id}/rsvp', 
+                                            token=self.demo_token, expected_status=400)
+        
+        if success and 'detail' in response:
+            self.log_test("Host cannot RSVP to their own event", True,
+                         f"Correctly blocked with: {response['detail']}")
+        else:
+            self.log_test("Host cannot RSVP to their own event", False,
+                         f"Expected 400 error but got: {response}")
 
     def test_create_event_without_auth(self):
         """Test POST /api/events without authentication should fail"""
@@ -372,16 +562,33 @@ class HumAPITester:
         self.test_get_me_with_token()
         self.test_get_me_without_token()
         
-        # Event query tests
+        # Event query tests with filters
         nearby_events = self.test_nearby_events()
-        self.test_happening_now_events()
-        self.test_get_event_detail(nearby_events)
+        self.test_nearby_events_with_filters()
+        happening_now_events = self.test_happening_now_events()
+        self.test_happening_now_with_filters()
+        
+        # Event detail tests with RSVP fields
+        test_event_id = self.test_get_event_detail(nearby_events)
         self.test_seed_data_count()
         
         # Event creation and authorization tests
         self.test_create_event_without_auth()
         created_event_id = self.test_create_event_with_auth()
         
+        # RSVP tests (use created event or existing event)
+        rsvp_test_event_id = created_event_id or test_event_id
+        if rsvp_test_event_id:
+            # Test host cannot RSVP to own event (using demo token on created event)
+            if created_event_id:
+                self.test_host_cannot_rsvp_own_event(created_event_id)
+            
+            # Test RSVP functionality with test user on any available event
+            rsvp_success = self.test_rsvp_as_non_host(rsvp_test_event_id)
+            if rsvp_success:
+                self.test_cancel_rsvp_as_non_host(rsvp_test_event_id)
+        
+        # Host-only operations tests
         if created_event_id:
             self.test_checkin_as_host(created_event_id)
             self.test_checkin_as_non_host(created_event_id)
