@@ -49,7 +49,7 @@ function LocationPicker({ position, onSelect }) {
 
 export default function CreateEventPage() {
   const navigate = useNavigate();
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, loading: authLoading } = useAuth();
   const [title, setTitle] = useState('');
   const [type, setType] = useState('');
   const [location, setLocation] = useState(null);
@@ -61,8 +61,8 @@ export default function CreateEventPage() {
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    if (isAuthenticated === false) navigate('/login');
-  }, [isAuthenticated, navigate]);
+    if (!authLoading && !isAuthenticated) navigate('/login');
+  }, [isAuthenticated, authLoading, navigate]);
 
   useEffect(() => {
     const d = new Date(Date.now() + 30 * 60000);
@@ -76,6 +76,14 @@ export default function CreateEventPage() {
       prev.includes(tag) ? prev.filter(t => t !== tag) : [...prev, tag]
     );
   };
+
+  if (authLoading) {
+    return (
+      <div className="min-h-screen bg-[#0F0F0F] flex items-center justify-center">
+        <div className="w-8 h-8 border-2 border-amber-500 border-t-transparent rounded-full animate-spin" />
+      </div>
+    );
+  }
 
   const handleSubmit = async (e) => {
     e.preventDefault();
