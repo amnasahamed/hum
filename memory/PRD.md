@@ -4,52 +4,52 @@
 Build a spontaneous cultural event discovery app for Bangalore. Travellers open it, share location, and see cultural events happening nearby right now.
 
 ## Architecture
-- **Backend**: FastAPI (Python) on port 8001
+- **Backend**: FastAPI on port 8001
+- **Frontend**: React (CRA) on port 3000
 - **Database**: MongoDB with 2dsphere geospatial index
-- **Auth**: JWT (PyJWT) + bcrypt password hashing
+- **Auth**: JWT (PyJWT) + bcrypt
+- **Maps**: React Leaflet v5 + CartoDB dark tiles
 
 ## User Personas
-- **Travellers/Explorers**: Discover nearby cultural events spontaneously
-- **Event Hosts**: Create and manage cultural events (jam sessions, open mics, art walks, etc.)
+- **Travellers**: Discover nearby cultural events spontaneously
+- **Event Hosts**: Create and manage cultural events
 
-## Core Requirements (Static)
-- User auth (register/login/JWT)
-- Event CRUD with geospatial queries
-- Seed data with 15 Bangalore events
-- Event types: jam_session, open_mic, art_walk, street_performance, workshop
-- Vibe tags: chill, loud, free, ticketed, intimate, outdoor, indoor
+## What's Been Implemented
 
-## What's Been Implemented (Phase 1 — April 16, 2026)
-- [x] MongoDB connection, 2dsphere index, unique email index
-- [x] POST /api/auth/register — returns JWT
-- [x] POST /api/auth/login — returns JWT
-- [x] GET /api/auth/me — returns current user
-- [x] GET /api/events/nearby — geospatial query with distance_meters
-- [x] GET /api/events/happening-now — live/current events only
-- [x] GET /api/events/{id} — full event detail
-- [x] POST /api/events — create event (auth required)
-- [x] PUT /api/events/{id}/checkin — host check-in (auth + host only)
-- [x] DELETE /api/events/{id} — delete event (auth + host only)
-- [x] 15 Bangalore seed events loaded on startup
+### Phase 1 (Backend — April 16, 2026)
+- [x] MongoDB with 2dsphere index + unique email index
+- [x] Auth: register, login, me (JWT + bcrypt)
+- [x] Events: nearby (geospatial), happening-now, detail, create, checkin, delete
+- [x] 15 Bangalore seed events with demo user
 - [x] Swagger docs at /api/docs
 - [x] All 18 backend tests passing (100%)
 
+### Phase 2 (Frontend — April 16, 2026)
+- [x] Geolocation prompt with Bangalore fallback
+- [x] Dark map (Leaflet + CartoDB dark tiles) with event markers
+- [x] "Happening Now" horizontal strip with live event indicators
+- [x] Event card feed sorted by distance with type icons, time labels, vibe tags
+- [x] Event detail page with map, directions, host actions
+- [x] Login/Register auth flow (JWT in localStorage)
+- [x] Create Event form with map pin placement, type select, vibe tag toggles
+- [x] Host check-in (sets event live) and delete functionality
+- [x] Dark theme: #0F0F0F bg, amber #F59E0B primary, terracotta #C2703E secondary
+- [x] DM Serif Display headings + DM Sans body fonts
+- [x] Mobile-first responsive design
+
 ## Prioritized Backlog
-### P0 — Phase 2: Frontend
-- Map-based event discovery UI
-- Event cards with distance, vibe tags, status
-- Auth screens (login/register)
-- Create event form
-- Host check-in flow
-
-### P1 — Enhancement
-- RSVP / attendee count
-- Real-time event updates (WebSocket)
+### P0
+- RSVP / attendee count tracking
 - Event search/filter by type and vibe tags
-- User profiles
 
-### P2 — Future
-- Push notifications for nearby events
+### P1
+- Real-time event updates (WebSocket)
+- User profiles and hosting history
 - Event ratings/reviews
-- Social sharing
+- Push notifications for nearby events
+
+### P2
+- Social sharing (WhatsApp, Instagram)
 - Multi-city expansion beyond Bangalore
+- Image uploads for events
+- Payment integration for ticketed events
